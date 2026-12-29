@@ -1,0 +1,106 @@
+# flash-copy.nvim
+
+Label-based word and range copying for Neovim. Choose a visible token with a short label, then copy it or select a range without moving the cursor character by character.
+
+The interaction takes inspiration from the target labels in [flash.nvim](https://github.com/folke/flash.nvim) and the keyboard-driven labels in [Homerow](https://www.homerow.app/).
+
+## Features
+
+- Copy a whitespace-delimited token by choosing its label.
+- Copy a range by choosing a start token, then typing a character from the desired endpoint.
+- If the endpoint character is unique in the visible buffer, the range is copied immediately.
+- If it occurs more than once, labels appear only at those matching positions so you can disambiguate.
+- The range can run forward or backward and can cross lines.
+- Keymaps and Neovim modes are configurable.
+- Copies to the `+` register (the system clipboard).
+
+## Installation
+
+### lazy.nvim
+
+```lua
+{
+  "whxcode/flash-copy.nvim",
+  main = "flash_copy",
+  event = "VeryLazy",
+  opts = {
+    keymaps = {
+      word = { lhs = "f", mode = "n" },
+      range = { lhs = "F", mode = "n" },
+    },
+  },
+}
+```
+
+The default mappings are `f` for one token and `F` for range copying, both in Normal mode. Set `mode` to any mode or list accepted by `vim.keymap.set` to use another mode.
+
+### Manual setup
+
+Add the plugin to your runtime path, then call:
+
+```lua
+require("flash_copy").setup({
+  keymaps = {
+    word = { lhs = "<leader>yw", mode = "n" },
+    range = { lhs = "<leader>yR", mode = { "n", "x" } },
+  },
+})
+```
+
+### Why Flash's `f/F` mappings are changed
+
+`flash.nvim`'s character mode uses `f` and `F` for its own character jumps. `flash-copy.nvim` uses those same keys for copying one token and a range, so both plugins would compete for the same mappings. The override below releases only `f/F` to flash-copy and keeps Flash's `t/T/;/,` character motions available.
+
+If you choose different keys for flash-copy, you can keep Flash's defaults and omit this override.
+
+
+```lua
+{
+  "folke/flash.nvim",
+  opts = {
+    modes = {
+      char = {
+        keys = { "t", "T", ";", "," },
+      },
+    },
+  },
+}
+```
+
+## Usage
+
+### Copy one token
+
+Press `f`, then type the label shown over the desired token. Press `Esc` to cancel.
+
+Tokens are non-whitespace runs, so output fields such as `nginx:1.30-alpine`, image IDs, and sizes stay whole.
+
+### Copy a range
+
+1. Press `F` and choose the start token's label.
+2. The start token stays highlighted with a `◆` marker. Type a character that appears at the desired endpoint.
+3. If that character occurs once in the visible buffer, the range is copied. If it occurs multiple times, temporary labels appear at those matches; choose one to finish.
+
+The selected text starts at the beginning of the chosen start token and ends after the chosen endpoint character. Endpoints can be in either order and can cross lines. Only visible buffer lines are searched for labels and endpoint characters.
+
+Press `Esc` to cancel at either stage. When a label needs more than one key, type its characters in order. Backspace edits a partially typed label.
+
+## Options
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `alphabet` | `"asdfghjklqwertyuiopzxcvbnm"` | Characters used to build labels. |
+| `keymaps.word.lhs` | `"f"` | Mapping for copying one token. |
+| `keymaps.word.mode` | `"n"` | Mode or modes for the word mapping. |
+| `keymaps.range.lhs` | `"F"` | Mapping for copying a range. |
+| `keymaps.range.mode` | `"n"` | Mode or modes for the range mapping. |
+
+Set `keymaps.word` or `keymaps.range` to `false` to disable that mapping.
+
+## Requirements
+
+Neovim 0.9 or newer. No plugin dependencies.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).
