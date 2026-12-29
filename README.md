@@ -2,7 +2,7 @@
 
 Label-based word and range copying for Neovim. Choose a visible token with a short label, then copy it or select a range without moving the cursor character by character.
 
-The interaction takes inspiration from the target labels in [flash.nvim](https://github.com/folke/flash.nvim) and the keyboard-driven labels in [Homerow](https://www.homerow.app/).
+The interaction is inspired by [flash.nvim](https://github.com/folke/flash.nvim): its in-buffer target labels and character-match disambiguation inform how this plugin reveals and resolves copy targets. It also draws on [Homerow](https://www.homerow.app/) and its keyboard-driven labels for choosing interface targets.
 
 ## Features
 
