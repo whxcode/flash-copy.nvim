@@ -3,7 +3,7 @@ local M = {}
 local defaults = {
   alphabet = "asdfghjklqwertyuiopzxcvbnm",
   keymaps = {
-    word = { lhs = "f", mode = "n", desc = "Copy word by label" },
+    word = { lhs = "f", mode = "n", desc = "Copy word by character query" },
     range = { lhs = "F", mode = "n", desc = "Copy range by label and end character" },
   },
 }
@@ -136,6 +136,83 @@ local function visible_buffer()
   return buf, vim.fn.line("w0", win), vim.fn.line("w$", win)
 end
 
+local function find_word_matches(tokens, query)
+  local matches = {}
+  for _, token in ipairs(tokens) do
+    local first = token.text:find(query, 1, true)
+    if first then
+      matches[#matches + 1] = {
+        token = token,
+        row = token.row,
+        col = token.col + first - 1,
+        end_col = token.col + first - 1 + #query,
+      }
+    end
+  end
+  return matches
+end
+
+local function select_word_match(buf, matches, query)
+  add_labels(matches)
+  local prefix = ""
+  local prompt = string.format("'%s' occurs in %d words · choose label · Esc cancels", query, #matches)
+
+  local function show_labels()
+    vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
+    for _, match in ipairs(matches) do
+      if match.label:sub(1, #prefix) == prefix then
+        vim.api.nvim_buf_set_extmark(buf, namespace, match.row, match.col, {
+          end_row = match.row,
+          end_col = match.end_col,
+          hl_group = "IncSearch",
+          priority = 199,
+        })
+        local remaining = match.label:sub(#prefix + 1)
+        vim.api.nvim_buf_set_extmark(buf, namespace, match.row, match.col, {
+          virt_text = { { remaining, "IncSearch" } },
+          virt_text_pos = "overlay",
+          hl_mode = "combine",
+          priority = 200,
+        })
+      end
+    end
+    vim.api.nvim_echo({ { prompt .. "  " .. prefix, "ModeMsg" } }, false, {})
+    vim.cmd("redraw")
+  end
+
+  show_labels()
+  while true do
+    local key = vim.fn.getcharstr()
+    local key_name = vim.fn.keytrans(key)
+    if key_name == "<Esc>" or key_name == "<C-c>" then
+      return nil
+    elseif key_name == "<BS>" or key_name == "<Del>" then
+      prefix = prefix:sub(1, -2)
+      show_labels()
+    else
+      local typed = key:lower()
+      if #typed == 1 and options.alphabet:find(typed, 1, true) then
+        local next_prefix = prefix .. typed
+        local match_index
+        local match_count = 0
+        for index, match in ipairs(matches) do
+          if match.label:sub(1, #next_prefix) == next_prefix then
+            match_index = index
+            match_count = match_count + 1
+          end
+        end
+        if match_count > 0 then
+          prefix = next_prefix
+          if match_count == 1 and matches[match_index].label == prefix then
+            return matches[match_index]
+          end
+          show_labels()
+        end
+      end
+    end
+  end
+end
+
 local function copy_word()
   local buf, first_line, last_line = visible_buffer()
   local tokens = get_tokens(buf, first_line, last_line)
@@ -144,10 +221,32 @@ local function copy_word()
     return
   end
 
-  local index = select_token(buf, tokens, "Copy word · choose label · Esc cancels")
-  clear_labels(buf)
-  if index then
-    copy_text(tokens[index].text)
+  while true do
+    vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
+    vim.api.nvim_echo({ { "Copy word · type a character · Esc cancels", "ModeMsg" } }, false, {})
+    vim.cmd("redraw")
+    local key = vim.fn.getcharstr()
+    local key_name = vim.fn.keytrans(key)
+    if key_name == "<Esc>" or key_name == "<C-c>" then
+      clear_labels(buf)
+      return
+    elseif key_name ~= "<BS>" and key_name ~= "<Del>" and not key_name:match("^<.*>$") then
+      local matches = find_word_matches(tokens, key)
+      if #matches == 1 then
+        clear_labels(buf)
+        copy_text(matches[1].token.text)
+        return
+      elseif #matches > 1 then
+        local match = select_word_match(buf, matches, key)
+        clear_labels(buf)
+        if match then
+          copy_text(match.token.text)
+        end
+        return
+      end
+      vim.api.nvim_echo({ { string.format("No visible word contains '%s' · try another character · Esc cancels", key), "WarningMsg" } }, false, {})
+      vim.cmd("redraw")
+    end
   end
 end
 

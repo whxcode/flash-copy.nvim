@@ -6,7 +6,7 @@ The interaction is inspired by [flash.nvim](https://github.com/folke/flash.nvim)
 
 ## Features
 
-- Copy a whitespace-delimited token by choosing its label.
+- Copy a whitespace-delimited token by typing a character it contains. Labels appear only when multiple tokens match.
 - Copy a range by choosing a start token, then typing a character from the desired endpoint.
 - If the endpoint character is unique in the visible buffer, the range is copied immediately.
 - If it occurs more than once, labels appear only at those matching positions so you can disambiguate.
@@ -71,9 +71,9 @@ If you choose different keys for flash-copy, you can keep Flash's defaults and o
 
 ### Copy one token
 
-Press `f`, then type the label shown over the desired token. Press `Esc` to cancel.
+Press `f` to enter word-copy mode, then type a character from the desired token. The key press alone does not draw labels. If only one visible token contains that character, it is copied immediately. If several tokens match, labels appear only at those matching character positions; choose one to copy that token. Press `Esc` to cancel.
 
-Tokens are non-whitespace runs, so output fields such as `nginx:1.30-alpine`, image IDs, and sizes stay whole.
+Tokens are non-whitespace runs, so output fields such as `nginx:1.30-alpine`, image IDs, and sizes stay whole. Repeated occurrences inside one token count as one match.
 
 ### Copy a range
 
