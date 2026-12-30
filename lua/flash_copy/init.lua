@@ -3,8 +3,8 @@ local M = {}
 local defaults = {
   alphabet = "asdfghjklqwertyuiopzxcvbnm",
   keymaps = {
-    word = { lhs = "f", mode = "n", desc = "Copy word by character query" },
-    range = { lhs = "F", mode = "n", desc = "Copy range by label and end character" },
+    word = { lhs = "F", mode = "n", desc = "Copy word by character query" },
+    range = { lhs = "f", mode = "n", desc = "Copy range by character queries" },
   },
 }
 
@@ -65,19 +65,37 @@ local function clear_labels(buf)
   vim.api.nvim_echo({}, false, {})
 end
 
-local function select_token(buf, tokens, prompt)
+local render_anchor
+
+local function select_labeled_match(buf, matches, prompt, anchor)
+  add_labels(matches)
   local prefix = ""
 
   local function show_labels()
     vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
-    for _, token in ipairs(tokens) do
-      if token.label:sub(1, #prefix) == prefix then
-        local remaining = token.label:sub(#prefix + 1)
-        vim.api.nvim_buf_set_extmark(buf, namespace, token.row, token.col, {
-          virt_text = { { remaining, "IncSearch" } },
+    if anchor then
+      render_anchor(buf, anchor)
+    end
+    for _, match in ipairs(matches) do
+      if match.label:sub(1, #prefix) == prefix then
+        if match.token then
+          vim.api.nvim_buf_set_extmark(buf, namespace, match.row, match.col, {
+            end_row = match.row,
+            end_col = match.end_col,
+            hl_group = "IncSearch",
+            priority = 199,
+          })
+        end
+        local remaining = match.label:sub(#prefix + 1)
+        local same_position = anchor and match.row == anchor.row and match.col == anchor.col
+        local virtual_text = same_position
+          and { { "◆", "DiagnosticError" }, { remaining, "IncSearch" } }
+          or { { remaining, "IncSearch" } }
+        vim.api.nvim_buf_set_extmark(buf, namespace, match.row, match.col, {
+          virt_text = virtual_text,
           virt_text_pos = "overlay",
           hl_mode = "combine",
-          priority = 200,
+          priority = 202,
         })
       end
     end
@@ -101,8 +119,8 @@ local function select_token(buf, tokens, prompt)
         local next_prefix = prefix .. typed
         local match_index
         local match_count = 0
-        for index, token in ipairs(tokens) do
-          if token.label:sub(1, #next_prefix) == next_prefix then
+        for index, match in ipairs(matches) do
+          if match.label:sub(1, #next_prefix) == next_prefix then
             match_index = index
             match_count = match_count + 1
           end
@@ -110,7 +128,7 @@ local function select_token(buf, tokens, prompt)
 
         if match_count > 0 then
           prefix = next_prefix
-          if match_count == 1 and tokens[match_index].label == prefix then
+          if match_count == 1 and matches[match_index].label == prefix then
             return match_index
           end
           show_labels()
@@ -152,67 +170,6 @@ local function find_word_matches(tokens, query)
   return matches
 end
 
-local function select_word_match(buf, matches, query)
-  add_labels(matches)
-  local prefix = ""
-  local prompt = string.format("'%s' occurs in %d words · choose label · Esc cancels", query, #matches)
-
-  local function show_labels()
-    vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
-    for _, match in ipairs(matches) do
-      if match.label:sub(1, #prefix) == prefix then
-        vim.api.nvim_buf_set_extmark(buf, namespace, match.row, match.col, {
-          end_row = match.row,
-          end_col = match.end_col,
-          hl_group = "IncSearch",
-          priority = 199,
-        })
-        local remaining = match.label:sub(#prefix + 1)
-        vim.api.nvim_buf_set_extmark(buf, namespace, match.row, match.col, {
-          virt_text = { { remaining, "IncSearch" } },
-          virt_text_pos = "overlay",
-          hl_mode = "combine",
-          priority = 200,
-        })
-      end
-    end
-    vim.api.nvim_echo({ { prompt .. "  " .. prefix, "ModeMsg" } }, false, {})
-    vim.cmd("redraw")
-  end
-
-  show_labels()
-  while true do
-    local key = vim.fn.getcharstr()
-    local key_name = vim.fn.keytrans(key)
-    if key_name == "<Esc>" or key_name == "<C-c>" then
-      return nil
-    elseif key_name == "<BS>" or key_name == "<Del>" then
-      prefix = prefix:sub(1, -2)
-      show_labels()
-    else
-      local typed = key:lower()
-      if #typed == 1 and options.alphabet:find(typed, 1, true) then
-        local next_prefix = prefix .. typed
-        local match_index
-        local match_count = 0
-        for index, match in ipairs(matches) do
-          if match.label:sub(1, #next_prefix) == next_prefix then
-            match_index = index
-            match_count = match_count + 1
-          end
-        end
-        if match_count > 0 then
-          prefix = next_prefix
-          if match_count == 1 and matches[match_index].label == prefix then
-            return matches[match_index]
-          end
-          show_labels()
-        end
-      end
-    end
-  end
-end
-
 local function copy_word()
   local buf, first_line, last_line = visible_buffer()
   local tokens = get_tokens(buf, first_line, last_line)
@@ -237,10 +194,11 @@ local function copy_word()
         copy_text(matches[1].token.text)
         return
       elseif #matches > 1 then
-        local match = select_word_match(buf, matches, key)
+        local match_index = select_labeled_match(buf, matches,
+          string.format("'%s' occurs in %d words · choose label · Esc cancels", key, #matches))
         clear_labels(buf)
-        if match then
-          copy_text(match.token.text)
+        if match_index then
+          copy_text(matches[match_index].token.text)
         end
         return
       end
@@ -248,20 +206,6 @@ local function copy_word()
       vim.cmd("redraw")
     end
   end
-end
-
-local function char_bytes(text)
-  local byte = text:byte(1)
-  if not byte then
-    return 0
-  elseif byte < 0x80 then
-    return 1
-  elseif byte < 0xE0 then
-    return 2
-  elseif byte < 0xF0 then
-    return 3
-  end
-  return 4
 end
 
 local function find_char_matches(buf, first_line, last_line, query)
@@ -285,7 +229,7 @@ local function find_char_matches(buf, first_line, last_line, query)
   return matches
 end
 
-local function render_anchor(buf, anchor)
+render_anchor = function(buf, anchor)
   vim.api.nvim_buf_set_extmark(buf, namespace, anchor.row, anchor.col, {
     end_row = anchor.row,
     end_col = anchor.highlight_end_col,
@@ -331,50 +275,6 @@ local function render_end_matches(buf, anchor, matches, prefix, prompt)
   vim.cmd("redraw")
 end
 
-local function select_end_match(buf, anchor, matches, query)
-  add_labels(matches)
-  local prefix = ""
-  local prompt = string.format("End '%s' appears %d times · choose label · Esc cancels", query, #matches)
-
-  local function show_labels()
-    render_end_matches(buf, anchor, matches, prefix, prompt)
-  end
-
-  show_labels()
-  while true do
-    local key = vim.fn.getcharstr()
-    local key_name = vim.fn.keytrans(key)
-
-    if key_name == "<Esc>" or key_name == "<C-c>" then
-      return nil
-    elseif key_name == "<BS>" or key_name == "<Del>" then
-      prefix = prefix:sub(1, -2)
-      show_labels()
-    else
-      local typed = key:lower()
-      if #typed == 1 and options.alphabet:find(typed, 1, true) then
-        local next_prefix = prefix .. typed
-        local match_index
-        local match_count = 0
-        for index, match in ipairs(matches) do
-          if match.label:sub(1, #next_prefix) == next_prefix then
-            match_index = index
-            match_count = match_count + 1
-          end
-        end
-
-        if match_count > 0 then
-          prefix = next_prefix
-          if match_count == 1 and matches[match_index].label == prefix then
-            return matches[match_index]
-          end
-          show_labels()
-        end
-      end
-    end
-  end
-end
-
 local function position_before(left, right)
   return left.row < right.row or (left.row == right.row and left.col < right.col)
 end
@@ -396,41 +296,64 @@ local function copy_range_by_start_and_char()
     return
   end
 
-  local start_index = select_token(buf, tokens, "Range copy · choose start label · Esc cancels")
-  if not start_index then
-    clear_labels(buf)
-    return
-  end
-
-  local token = tokens[start_index]
-  local anchor = {
-    row = token.row,
-    col = token.col,
-    end_col = token.col + char_bytes(token.text),
-    highlight_end_col = token.end_col,
-  }
-  vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
-
   while true do
-    render_end_matches(buf, anchor, {}, "", "Range copy · type an end character · Esc cancels")
+    vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
+    vim.api.nvim_echo({ { "Range copy · type a start character · Esc cancels", "ModeMsg" } }, false, {})
+    vim.cmd("redraw")
     local key = vim.fn.getcharstr()
     local key_name = vim.fn.keytrans(key)
     if key_name == "<Esc>" or key_name == "<C-c>" then
       clear_labels(buf)
       return
     elseif key_name ~= "<BS>" and key_name ~= "<Del>" and not key_name:match("^<.*>$") then
-      local matches = find_char_matches(buf, first_line, last_line, key)
-      if #matches == 1 then
-        clear_labels(buf)
-        copy_range(buf, anchor, matches[1])
-        return
-      elseif #matches > 1 then
-        local finish = select_end_match(buf, anchor, matches, key)
-        clear_labels(buf)
-        if finish then
-          copy_range(buf, anchor, finish)
+      local starts = find_char_matches(buf, first_line, last_line, key)
+      local start_match
+      if #starts == 1 then
+        start_match = starts[1]
+      elseif #starts > 1 then
+        local index = select_labeled_match(buf, starts,
+          string.format("Start '%s' appears %d times · choose label · Esc cancels", key, #starts))
+        if not index then
+          clear_labels(buf)
+          return
         end
-        return
+        start_match = index and starts[index] or nil
+      end
+
+      if start_match then
+        local anchor = {
+          row = start_match.row,
+          col = start_match.col,
+          end_col = start_match.end_col,
+          highlight_end_col = start_match.end_col,
+        }
+
+        while true do
+          render_end_matches(buf, anchor, {}, "", "Range copy · type an end character · Esc cancels")
+          local end_key = vim.fn.getcharstr()
+          local end_key_name = vim.fn.keytrans(end_key)
+          if end_key_name == "<Esc>" or end_key_name == "<C-c>" then
+            clear_labels(buf)
+            return
+          elseif end_key_name ~= "<BS>" and end_key_name ~= "<Del>" and not end_key_name:match("^<.*>$") then
+            local finishes = find_char_matches(buf, first_line, last_line, end_key)
+            local finish
+            if #finishes == 1 then
+              finish = finishes[1]
+            elseif #finishes > 1 then
+              finish = select_labeled_match(buf, finishes,
+                string.format("End '%s' appears %d times · choose label · Esc cancels", end_key, #finishes), anchor)
+            end
+
+            if finish then
+              clear_labels(buf)
+              copy_range(buf, anchor, finish)
+              return
+            end
+            vim.api.nvim_echo({ { string.format("No visible match for '%s' · try another character · Esc cancels", end_key), "WarningMsg" } }, false, {})
+            vim.cmd("redraw")
+          end
+        end
       end
       vim.api.nvim_echo({ { string.format("No visible match for '%s' · try another character · Esc cancels", key), "WarningMsg" } }, false, {})
       vim.cmd("redraw")
