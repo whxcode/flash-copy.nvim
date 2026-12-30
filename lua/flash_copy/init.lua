@@ -3,8 +3,8 @@ local M = {}
 local defaults = {
   alphabet = "asdfghjklqwertyuiopzxcvbnm",
   keymaps = {
-    word = { lhs = "F", mode = "n", desc = "Copy word by character query" },
-    range = { lhs = "f", mode = "n", desc = "Copy range by character queries" },
+    word = { lhs = "f", mode = "n", desc = "Copy word by character query" },
+    range = { lhs = "F", mode = "n", desc = "Copy range by character queries" },
   },
 }
 
@@ -341,8 +341,9 @@ local function copy_range_by_start_and_char()
             if #finishes == 1 then
               finish = finishes[1]
             elseif #finishes > 1 then
-              finish = select_labeled_match(buf, finishes,
+              local index = select_labeled_match(buf, finishes,
                 string.format("End '%s' appears %d times · choose label · Esc cancels", end_key, #finishes), anchor)
+              finish = index and finishes[index] or nil
             end
 
             if finish then

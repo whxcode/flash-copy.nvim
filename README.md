@@ -25,14 +25,14 @@ The interaction is inspired by [flash.nvim](https://github.com/folke/flash.nvim)
   event = "VeryLazy",
   opts = {
     keymaps = {
-      range = { lhs = "f", mode = "n" },
-      word = { lhs = "F", mode = "n" },
+      word = { lhs = "f", mode = "n" },
+      range = { lhs = "F", mode = "n" },
     },
   },
 }
 ```
 
-The default mappings are `f` for range copying and `F` for one token, both in Normal mode. These are ordinary configurable mappings: change either `lhs`, or disable an action with `false`. Set `mode` to any mode or list accepted by `vim.keymap.set` to use another mode. The interaction is chosen by the mapped action, so assigning the range action to another key keeps the same range flow.
+The default mappings are `f` for one token and `F` for range copying, both in Normal mode. These are ordinary configurable mappings: change either `lhs`, or disable an action with `false`. Set `mode` to any mode or list accepted by `vim.keymap.set` to use another mode. The interaction is chosen by the mapped action, so assigning the range action to another key keeps the same range flow.
 
 ### Manual setup
 
@@ -71,13 +71,13 @@ If you choose different keys for flash-copy, you can keep Flash's defaults and o
 
 ### Copy one token
 
-Press `F` to enter word-copy mode, then type a character from the desired token. The key press alone does not draw labels. If only one visible token contains that character, it is copied immediately. If several tokens match, labels appear only at those matching character positions; choose one to copy that token. Press `Esc` to cancel.
+Press `f` to enter word-copy mode, then type a character from the desired token. The key press alone does not draw labels. If only one visible token contains that character, it is copied immediately. If several tokens match, labels appear only at those matching character positions; choose one to copy that token. Press `Esc` to cancel.
 
 Tokens are non-whitespace runs, so output fields such as `nginx:1.30-alpine`, image IDs, and sizes stay whole. Repeated occurrences inside one token count as one match.
 
 ### Copy a range
 
-1. Press `f` and type a character to locate the start. If it occurs once in the visible buffer, that position becomes the start immediately. If it occurs multiple times, labels appear at those matches; choose one.
+1. Press `F` and type a character to locate the start. If it occurs once in the visible buffer, that position becomes the start immediately. If it occurs multiple times, labels appear at those matches; choose one.
 2. The chosen start stays highlighted with a `◆` marker. Type a character that appears at the desired endpoint.
 3. If the endpoint character occurs once in the visible buffer, the range is copied. If it occurs multiple times, temporary labels appear at those matches; choose one to finish.
 
